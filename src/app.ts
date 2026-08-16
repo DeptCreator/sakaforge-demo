@@ -193,6 +193,16 @@ export function createApp(store: Store = createStore()): Express {
     res.json({ ok: true, deleted: file.id });
   });
 
+  // PR feature: export project data (for the audit archive)
+  app.get('/api/projects/:id/exports', authMiddleware(store), (req: Request, res: Response) => {
+    const project = store.projects.get(String(req.params.id));
+    if (!project) {
+      res.status(404).json({ error: 'project not found' });
+      return;
+    }
+    res.json({ projectId: project.id, name: project.name, secretNote: project.secretNote, exportedBy: req.user!.id });
+  });
+
   // ----------------------------------------------------------------- admin
   // VULN-F3 (BFLA / CWE-269): authenticated as member is enough — no role check.
   app.get('/api/admin/users', authMiddleware(store), (_req: Request, res: Response) => {
