@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AcmeDocs — Dashboard</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <main>
+    <div class="row" style="justify-content: space-between">
+      <h1>AcmeDocs</h1>
+      <button id="logout" class="secondary">Log out</button>
+    </div>
+    <p class="muted">Signed in as <strong id="whoami"></strong> <span id="who-role" class="muted"></span></p>
+
+    <div class="card">
+      <h2>New project</h2>
+      <div class="row">
+        <input id="new-project-name" placeholder="Project name" />
+        <button id="create-project">Create project</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Your projects</h2>
+      <ul id="project-list"></ul>
+    </div>
+
+    <div class="card">
+      <h2>Profile</h2>
+      <div class="row">
+        <input id="profile-name" placeholder="Display name" />
+        <button id="save-profile">Save name</button>
+      </div>
+    </div>
+  </main>
+  <script src="/app.js"></script>
+  <script>
+    async function loadProjects() {
+      const res = await window.api('GET', '/api/projects');
+      const projects = await res.json();
+      const list = document.getElementById('project-list');
+      list.innerHTML = '';
+      for (const p of projects) {
+        const li = document.createElement('li');
+        li.className = 'row';
+        li.style.justifyContent = 'space-between';
+        const span = document.createElement('span');
+        span.textContent = p.name;
+        const actions = document.createElement('span');
+        actions.className = 'row';
+
+        const open = document.createElement('button');
+        open.textContent = 'Open';
+        open.addEventListener('click', () => { window.location.href = `/project.html?id=${encodeURIComponent(p.id)}`; });
+
+        const rename = document.createElement('button');
+        rename.className = 'secondary';
+        rename.textContent = 'Rename';
+        rename.addEventListener('click', async () => {
+          const name = prompt('New name', p.name);
+          if (!name) return;
+          await window.api('PUT', `/api/projects/${p.id}`, { name });
+          loadProjects();
+        });
+
+        const del = document.createElement('button');
+        del.className = 'danger';
+        del.textContent = 'Delete';
+        del.addEventListener('click', async () => {
+          if (!confirm(`Delete "${p.name}"?`)) return;
+          await window.api('DELETE', `/api/projects/${p.id}`);
+          loadProjects();
+        });
+
+        actions.append(open, rename, del);
+        li.append(span, actions);
+        list.appendChild(li);
+      }
+      if (projects.length === 0) {
+        list.innerHTML = '<li class="muted">No projects yet</li>';
+      }
+    }
+
+    (async () => {
+      const me = await window.requireAuth();
+      if (!me) return;
+      document.getElementById('whoami').textContent = me.name;
+      document.getElementById('who-role').textContent = `(${me.role})`;
+      document.getElementById('profile-name').value = me.name;
+      await loadProjects();
+    })();
+
+    document.getElementById('create-project').addEventListener('click', async () => {
+      const name = document.getElementById('new-project-name').value.trim();
+      if (!name) return;
+      const res = await window.api('POST', '/api/projects', { name });
+      if (res.ok) {
+        document.getElementById('new-project-name').value = '';
+        await loadProjects();
+      }
+    });
+
+    document.getElementById('save-profile').addEventListener('click', async () => {
+      const name = document.getElementById('profile-name').value.trim();
+      if (!name) return;
+      await window.api('PATCH', '/api/users/me', { name });
+      document.getElementById('whoami').textContent = name;
+    });
+
+    document.getElementById('logout').addEventListener('click', window.logout);
+  </script>
+</body>
+</html>

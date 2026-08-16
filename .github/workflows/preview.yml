@@ -1,0 +1,46 @@
+name: sakaforge-preview
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    permissions: { deployments: write, contents: read }
+    steps:
+      - name: Deploy PR preview to the SakaForge runner VPS
+        env:
+          VPS_KEY: ${{ secrets.VPS_SSH_KEY }}
+          PR: ${{ github.event.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          GH: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HOOK_SECRET: ${{ secrets.S4_WEBHOOK_SECRET }}
+        run: |
+          printf '%s' "$VPS_KEY" > key && chmod 600 key
+          PORT=$((3000 + PR))
+          ssh -o StrictHostKeyChecking=no -i key root@65.75.200.94 "
+            mkdir -p /opt/sakaforge-demo &&
+            cd /opt/sakaforge-demo &&
+            (git remote -v | grep -q origin || git init && git remote add origin https://github.com/$REPO.git) ;
+            git fetch -q origin $SHA && git checkout -q FETCH_HEAD &&
+            (docker rm -f saka-demo-pr$PR 2>/dev/null || true) &&
+            docker run -d --name saka-demo-pr$PR --restart unless-stopped -p $PORT:4200 \
+              -e PORT=4200 -v /opt/sakaforge-demo:/app -w /app node:22-alpine \
+              sh -c 'npm install --no-audit --no-fund && npx tsx src/server.ts'"
+          for i in $(seq 1 30); do
+            curl -sf -m 3 http://65.75.200.94:$PORT/api/healthz >/dev/null && break; sleep 2
+          done
+          curl -sf -m 5 http://65.75.200.94:$PORT/api/healthz || { echo "preview did not become healthy"; exit 1; }
+          # Register the deployment (environment pr-N) and mark it success.
+          DEP=$(curl -s -X POST -H "Authorization: Bearer $GH" -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/$REPO/deployments \
+            -d "{\"ref\":\"$SHA\",\"environment\":\"pr-$PR\",\"environment_url\":\"http://65.75.200.94:$PORT\",\"required_contexts\":[],\"auto_merge\":false}" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("id",""))')
+          [ -n "$DEP" ] && curl -s -o /dev/null -X POST -H "Authorization: Bearer $GH" \
+            https://api.github.com/repos/$REPO/deployments/$DEP/statuses \
+            -d "{\"state\":\"success\",\"environment_url\":\"http://65.75.200.94:$PORT\"}"
+          # Direct signed trigger to the SakaForge runner (works even before the App is installed on this repo).
+          BODY=$(jq -cn --arg url "http://65.75.200.94:$PORT" --arg sha "$SHA" --arg repo "$REPO" --arg env "pr-$PR" \
+            '{action:"created",deployment_status:{state:"success"},deployment:{environment_url:$url,target_url:$url,ref:$sha,environment:$env},repository:{full_name:$repo}}')
+          SIG=$(printf '%s' "$BODY" | openssl dgst -sha256 -hmac "$HOOK_SECRET" | sed 's/^.* //')
+          curl -s -X POST https://sakaforge.art/webhooks -H "Content-Type: application/json" \
+            -H "X-GitHub-Event: deployment_status" -H "X-Hub-Signature-256: sha256=$SIG" -d "$BODY"

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AcmeDocs — Sign in</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <main class="auth-form">
+    <h1>AcmeDocs</h1>
+    <form id="login-form" class="card">
+      <label for="login-email">Email</label>
+      <input id="login-email" name="email" type="email" autocomplete="email" required />
+      <label for="login-password">Password</label>
+      <input id="login-password" name="password" type="password" autocomplete="current-password" required />
+      <div class="row" style="margin-top: 12px">
+        <button id="login-submit" type="submit">Sign in</button>
+        <a href="/register.html">Create account</a>
+      </div>
+      <p id="login-error" class="muted" style="color: var(--danger)"></p>
+    </form>
+  </main>
+  <script src="/app.js"></script>
+  <script>
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('login-email').value.trim();
+      const password = document.getElementById('login-password').value;
+      const res = await window.api('POST', '/api/auth/login', { email, password });
+      const data = await res.json();
+      if (res.ok) {
+        localStorage.setItem(window.TOKEN_KEY, data.token);
+        window.location.href = '/';
+      } else {
+        document.getElementById('login-error').textContent = data.error || 'Login failed';
+      }
+    });
+  </script>
+</body>
+</html>

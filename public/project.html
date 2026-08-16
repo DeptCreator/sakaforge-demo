@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AcmeDocs — Project</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <main>
+    <div class="row" style="justify-content: space-between">
+      <h1 id="project-title">Project</h1>
+      <div class="row">
+        <a href="/">Back to dashboard</a>
+        <button id="delete-project" class="danger">Delete project</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Details</h2>
+      <p class="muted">Internal note: <span id="project-secret"></span></p>
+      <div class="row">
+        <input id="rename-input" placeholder="New name" />
+        <button id="rename-project">Rename</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Upload file</h2>
+      <div class="row">
+        <input id="file-name" placeholder="File name" />
+        <textarea id="file-content" rows="2" placeholder="File content" style="width: 100%"></textarea>
+        <button id="upload-file">Upload</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Files</h2>
+      <ul id="file-list"></ul>
+      <pre id="file-preview" hidden></pre>
+    </div>
+  </main>
+  <script src="/app.js"></script>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const projectId = params.get('id');
+    if (!projectId) window.location.href = '/';
+
+    async function loadProject() {
+      const res = await window.api('GET', `/api/projects/${projectId}`);
+      if (!res.ok) {
+        document.getElementById('project-title').textContent = 'Not found';
+        return;
+      }
+      const p = await res.json();
+      document.getElementById('project-title').textContent = p.name;
+      document.getElementById('project-secret').textContent = p.secretNote;
+      document.getElementById('rename-input').value = p.name;
+    }
+
+    async function loadFiles() {
+      const res = await window.api('GET', `/api/projects/${projectId}/files`);
+      const list = document.getElementById('file-list');
+      list.innerHTML = '';
+      if (!res.ok) {
+        list.innerHTML = '<li class="muted">No files</li>';
+        return;
+      }
+      const files = await res.json();
+      for (const f of files) {
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.className = 'secondary';
+        btn.textContent = f.name;
+        btn.addEventListener('click', async () => {
+          const r = await window.api('GET', `/api/files/${f.id}`);
+          const doc = await r.json();
+          const pre = document.getElementById('file-preview');
+          pre.hidden = false;
+          pre.textContent = doc.content || '(empty)';
+        });
+        li.appendChild(btn);
+        list.appendChild(li);
+      }
+      if (files.length === 0) list.innerHTML = '<li class="muted">No files</li>';
+    }
+
+    (async () => {
+      const me = await window.requireAuth();
+      if (!me) return;
+      await loadProject();
+      await loadFiles();
+    })();
+
+    document.getElementById('rename-project').addEventListener('click', async () => {
+      const name = document.getElementById('rename-input').value.trim();
+      if (!name) return;
+      await window.api('PUT', `/api/projects/${projectId}`, { name });
+      await loadProject();
+    });
+
+    document.getElementById('delete-project').addEventListener('click', async () => {
+      if (!confirm('Delete this project?')) return;
+      await window.api('DELETE', `/api/projects/${projectId}`);
+      window.location.href = '/';
+    });
+
+    document.getElementById('upload-file').addEventListener('click', async () => {
+      const name = document.getElementById('file-name').value.trim();
+      const content = document.getElementById('file-content').value;
+      if (!name) return;
+      await window.api('POST', '/api/files', { projectId, name, content });
+      document.getElementById('file-name').value = '';
+      document.getElementById('file-content').value = '';
+      await loadFiles();
+    });
+  </script>
+</body>
+</html>
